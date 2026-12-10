@@ -190,8 +190,23 @@ function transform(v, ctx, depth = 0) {
 function render(v) {
   if (typeof v === 'string') return v;
   if (v === undefined || v === null) return '';
+  if (Array.isArray(v) && v.length >= 4 && v.every(x => typeof x === 'string' && /^\/[A-Za-z]\w*(\/[\w\- ]+)+(\.\w+)?$/.test(x))) return groupPaths(v);
   if (Array.isArray(v) && v.every(x => typeof x === 'string' && !x.includes('\n'))) return v.join('\n');
   return JSON.stringify(v);
+}
+
+// A list of asset paths -> one line per folder ("Folder/: A, B, C"), common prefix printed once. Asset names
+// alone are enough to refer to them again (short asset paths).
+function groupPaths(list) {
+  const pkgs = list.map(p => p.replace(/\.\w+$/, ''));
+  const dirs = pkgs.map(p => p.slice(0, p.lastIndexOf('/')));
+  let base = dirs[0].split('/');
+  for (const d of dirs.slice(1)) { const q = d.split('/'); let k = 0; while (k < base.length && base[k] === q[k]) k++; base = base.slice(0, k); }
+  const prefix = base.join('/');
+  const by = new Map();
+  pkgs.forEach((p, i) => { const d = dirs[i].slice(prefix.length).replace(/^\//, ''); if (!by.has(d)) by.set(d, []); by.get(d).push(p.slice(p.lastIndexOf('/') + 1)); });
+  const rows = [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, names]) => `${d ? d + '/' : './'}: ${names.sort().join(', ')}`);
+  return [`[${list.length} assets under ${prefix || '/'}/ · grouped by folder · names work as short paths]`, ...rows].join('\n');
 }
 
 /** Turns a tools/call result into compact text. */

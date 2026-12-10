@@ -139,7 +139,7 @@ class AssetIndex {
     const mounts = this.mounts.map(m => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const re = new RegExp(`((?:${mounts})(?:/[\\w\\- ]+)*/(\\w+))\\.(Default__)?\\2(_C)?((?::\\w+)(?:\\.\\w+)?)?`, 'g');
     return text.replace(re, (all, pkg, name, def, c, rest) => {
-      const pkgs = this.map.get(name);
+      const pkgs = [...new Set([...(this.map.get(name) || []), ...(this.loadExtra().get(name) || [])])];
       if (!pkgs || pkgs.length !== 1 || pkgs[0] !== pkg) return all;
       return `${def || ''}${name}${c || ''}${(rest || '').replace(/\.K2Node_/, '.')}`;
     });

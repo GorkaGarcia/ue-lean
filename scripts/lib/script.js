@@ -62,8 +62,15 @@ function buildScript(body, fullToolName, assetPackages) {
     if (pkgs.length > 1) throw new Error(`ambiguous asset name "${name}" in ref(): ${pkgs.join(', ')} — use the full path`);
     if (pkgs.length === 1) assets[name] = pkgs[0];
   }
-  if (!/\bdef\s+run\s*\(/.test(body)) throw new Error('the script must define run() returning a dict');
-  return PRELUDE(tools, assets) + body;
+  // Forgiving about the usual slips: "import unreal" (not available in this sandbox: the editor is reached through
+  // T()) is dropped; a script without run() is wrapped into one, returning a variable named "result" if it sets one;
+  // and run() may return any value, not only a dict.
+  let code = body.replace(/^[ \t]*(import unreal\b.*|from unreal import .*)$/gm, '# (removed: $1 — use T() to reach the editor)');
+  if (!/\bdef\s+run\s*\(/.test(code)) {
+    code = 'def run():\n' + code.split('\n').map(l => '    ' + l).join('\n') + "\n    return locals().get('result')\n";
+  }
+  code += '\n\n_ue_user_run = run\ndef run():\n    r = _ue_user_run()\n    return r if isinstance(r, dict) else {"result": r}\n';
+  return PRELUDE(tools, assets) + code;
 }
 
 module.exports = { buildScript };

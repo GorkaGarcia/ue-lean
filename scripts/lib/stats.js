@@ -21,7 +21,7 @@ function report(stateDir, { reset = false, top = 15 } = {}) {
   const groups = new Map();
   let raw = 0; let out = 0;
   for (const e of lines) {
-    const k = `${e.cmd}${e.what ? ' ' + e.what : ''}`;
+    const k = `${e.cmd}${e.what && e.what !== e.cmd ? ' ' + e.what : ''}`;
     const g = groups.get(k) || { n: 0, raw: 0, out: 0 };
     g.n++; g.raw += e.raw; g.out += e.out; groups.set(k, g);
     raw += e.raw; out += e.out;

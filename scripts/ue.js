@@ -56,6 +56,8 @@ function assets() {
   return _assets;
 }
 const shorten = t => (cfg.projectDir ? assets().shortenText(t) : t);
+// Log text: short asset paths and short MCP tool ids ("editor_toolset.toolsets.blueprint.BlueprintTools.x" -> "BlueprintTools.x").
+const shortenLog = t => shorten(t).replace(/\b[\w]+_toolset\.toolsets\.\w+\./g, '');
 
 const refDir = () => path.join(cfg.stateDir, 'ref');
 async function ensureIndex() {
@@ -95,7 +97,7 @@ function coerce(value, schema, key = '') {
     const arr = Array.isArray(value) ? value : String(value).split(',').map(x => x.trim()).filter(Boolean);
     return arr.map(x => (typeof x === 'string' ? { refPath: expandRef(x) } : x));
   }
-  if (schema.type === 'string' && typeof value !== 'string') return String(value);
+  if (schema.type === 'string' && typeof value !== 'string') return value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);  // JSON-in-a-string parameters (e.g. set_properties values)
   return typeof value === 'string' ? unMsys(value) : value;
 }
 
@@ -147,7 +149,8 @@ function toolsetFor(idx, toolName) {
   if (sets.length > 1) {
     const ed = sets.filter(s => s.startsWith('editor_toolset.'));
     if (ed.length === 1) return ed[0];
-    fail(`"${toolName}" exists in several toolsets: ${sets.map(ref.short).join(', ')} — say which one`);
+    const opts = sets.map(s => { const t = ref.findTool(refDir(), s, toolName); return `  ${ref.short(s)}.${toolName} — ${t ? ref.firstLine(t.description).slice(0, 90) : ''}`; });
+    fail(`"${toolName}" exists in several toolsets; call it as Toolset.${toolName}:\n${opts.join('\n')}`);
   }
   fail(`tool not found: ${toolName} (ue ref --find ${toolName}; if it should exist: run ModelContextProtocol.RefreshTools in the editor console or enable its plugin in the .uproject, then ue ref --refresh)`);
 }
@@ -221,14 +224,24 @@ async function cmdRef(argv) {
   }
   const idx = await ensureIndex();
   if (flags.find) {
+    // Names only by default (descriptions match far too much); --desc also searches descriptions.
+    // Few hits: full signatures. Many: just names, grouped by toolset, so the agent can pick and ask for one.
     const re = new RegExp(flags.find, 'i');
     const hits = [];
     for (const t of idx) {
       for (const tool of ref.loadToolset(refDir(), t.name).tools || []) {
-        if (re.test(ref.short(tool.name)) || re.test(tool.description || '')) hits.push(`${ref.short(t.name)}.${ref.signature(tool)} — ${ref.firstLine(tool.description)}`);
+        const nameHit = re.test(ref.short(tool.name)) || re.test(`${ref.short(t.name)}.${ref.short(tool.name)}`);
+        if (nameHit || (flags.desc && re.test(tool.description || ''))) hits.push({ ts: ref.short(t.name), tool });
       }
     }
-    return { text: hits.length ? hits.slice(0, 40).join('\n') + (hits.length > 40 ? `\n… +${hits.length - 40} more, narrow the search` : '') : 'no results' };
+    if (!hits.length) return { text: `no tool name matches /${flags.find}/${flags.desc ? '' : ' (--desc also searches descriptions)'}` };
+    if (hits.length <= 6) return { text: hits.map(h => `${h.ts}.${ref.signature(h.tool)} — ${ref.firstLine(h.tool.description)}`).join('\n') };
+    const by = new Map();
+    for (const h of hits) { if (!by.has(h.ts)) by.set(h.ts, []); by.get(h.ts).push(ref.short(h.tool.name)); }
+    const rows = [...by.entries()].map(([ts, names]) => `${ts}: ${names.join(', ')}`);
+    let text = `[${hits.length} tools match · ue ref <Toolset> <tool> for one signature]\n` + rows.join('\n');
+    if (text.length > 2500) text = text.slice(0, 2500).replace(/[^\n]*$/, '') + `… narrow the regex`;
+    return { text };
   }
   if (!pos.length) {
     const text = flags.desc ? idx.map(t => `${ref.short(t.name)} (${t.tools.length}) — ${t.desc}`).join('\n')
@@ -255,7 +268,7 @@ async function cmdRef(argv) {
   return { text: lines.join('\n'), raw, what: ref.short(full) };
 }
 
-const CALL_FLAGS = { raw: 'bool', max: 'value', 'all-logs': 'bool', timeout: 'value', full: 'bool', types: 'bool', pos: 'bool', knots: 'bool', 'no-check': 'bool' };
+const CALL_FLAGS = { raw: 'bool', max: 'value', 'all-logs': 'bool', timeout: 'value', full: 'bool', types: 'bool', pos: 'bool', knots: 'bool', 'no-check': 'bool', compile: 'bool' };
 
 async function cmdCall(argv) {
   const { flags, pos } = parseFlags(argv, CALL_FLAGS);
@@ -315,12 +328,18 @@ async function cmdCall(argv) {
     rememberAssets(result);
     if (toolName === 'delete' && typeof args.path === 'string' && cfg.projectDir) { try { assets().forget(args.path); } catch { /* not critical */ } }
     if (silentFailure(valueOf(result))) { text = `FAILED (the tool reported failure without raising an error): ${text}`; process.exitCode = 1; }
-    else if (!flags['no-check'] && /^BlueprintTools/.test(ref.short(toolset))) {
+    // Only tools that edit nodes or links get the graph check; setup steps (add_function_param, add_variable…) leave
+    // a graph half-built on purpose and would only produce noise.
+    else if (!flags['no-check'] && /^BlueprintTools/.test(ref.short(toolset)) && /node|pin|connect|link|dsl|wire/i.test(toolName)) {
       const graph = graphOfArgs(args);
       if (graph) { const c = await graphCheck(idx, graph); raw += c.raw; if (c.text) text = `${text.trim() ? text.trim() + '\n' : ''}${c.text}`; }
     }
+    if (flags.compile) {
+      const bp = blueprintOfArgs(args);
+      if (bp) { const c = await compileBp(idx, bp); raw += c.raw; text = `${text.trim() ? text.trim() + '\n' : ''}${c.text}`; }
+    }
   }
-  return { text: note + capOutput(text, flags.max === undefined ? 15000 : Number(flags.max), ctx), raw, what: toolName };
+  return { text: note + capOutput(text, flags.max === undefined ? 6000 : Number(flags.max), ctx), raw, what: toolName };
 }
 
 // Parameter errors from the MCP embed the whole JSON schema (~1.5 KB): keep the missing name and the required list.
@@ -354,6 +373,22 @@ function graphOfArgs(args) {
   return found;
 }
 
+// The Blueprint a write touched: its blueprint argument, or the asset part of the graph/node it names.
+function blueprintOfArgs(args) {
+  if (args.blueprint) return typeof args.blueprint === 'string' ? args.blueprint : args.blueprint.refPath;
+  const g = graphOfArgs(args);
+  return g && g.refPath ? g.refPath.split(':')[0] : null;
+}
+
+// --compile: compile the Blueprint after the write and report it in one line (errors come back as tool errors).
+async function compileBp(idx, bpPath) {
+  try {
+    const r = await invoke(toolsetFor(idx, 'compile_blueprint'), 'compile_blueprint', { blueprint: { refPath: bpPath } });
+    if (r.result && r.result.isError) { process.exitCode = 1; return { text: `compile: ERROR ${shorten(String(valueOf(r.result))).slice(0, 600)}`, raw: r.raw }; }
+    return { text: 'compile: OK', raw: r.raw };
+  } catch (e) { process.exitCode = 1; return { text: `compile: ERROR ${String(e.message).slice(0, 300)}`, raw: 0 }; }
+}
+
 // Structural check of one graph (see lib/graphcheck.js): two reads, one line of output.
 async function graphCheck(idx, graph) {
   const out = { text: '', raw: 0 };
@@ -375,8 +410,31 @@ async function graphCheck(idx, graph) {
   return out;
 }
 
+// Who uses an asset and what it uses, in one call; engine and script packages are counted, not listed.
+async function cmdRefs(argv) {
+  const { flags, pos } = parseFlags(argv, { all: 'bool' });
+  if (!pos[0]) fail(help('refs'));
+  const idx = await ensureIndex();
+  const ts = toolsetFor(idx, 'get_referencers');
+  const out = []; let raw = 0;
+  const names = list => {
+    const mine = []; let other = 0;
+    for (const p of list || []) { if (!flags.all && /^\/(Script|Engine)\//.test(p)) other++; else mine.push(String(p).split('/').pop().replace(/\..*$/, '')); }
+    return (mine.length ? mine.sort().join(', ') : '—') + (other ? ` (+${other} engine/script)` : '');
+  };
+  for (const a of pos.join(',').split(',').filter(Boolean)) {
+    const pkg = expandRef(a).replace(/\.[^/]*$/, '');
+    try {
+      const r1 = await invoke(ts, 'get_referencers', { asset_path: pkg }); raw += r1.raw;
+      const r2 = await invoke(ts, 'get_dependencies', { asset_path: pkg }); raw += r2.raw;
+      out.push(`${pkg.split('/').pop()}\n  used by: ${names(valueOf(r1.result))}\n  uses: ${names(valueOf(r2.result))}`);
+    } catch (e) { out.push(`${a}: ERROR ${String(e.message).slice(0, 200)}`); }
+  }
+  return { text: out.join('\n'), raw, what: 'refs' };
+}
+
 async function cmdCheck(argv) {
-  const { pos } = parseFlags(argv, {});
+  const { flags, pos } = parseFlags(argv, { compile: 'bool' });
   if (!pos[0]) fail(help('check'));
   const idx = await ensureIndex();
   const parts = []; let raw = 0;
@@ -395,7 +453,10 @@ async function cmdCheck(argv) {
   graphs = [...new Set(graphs)];
   for (const g of graphs) {
     const c = await graphCheck(idx, { refPath: expandRef(g) });
-    raw += c.raw; parts.push(graphs.length > 1 ? `${g}: ${c.text.replace(/^graph check: /, '')}` : c.text);
+    raw += c.raw; parts.push(graphs.length > 1 ? `${g}: ${(c.text || 'empty').replace(/^graph check: /, '')}` : (c.text || 'graph check: empty graph'));
+  }
+  if (flags.compile) {
+    for (const bp of new Set(graphs.map(g => expandRef(g).split(':')[0]))) { const c = await compileBp(idx, bp); raw += c.raw; parts.push(c.text); }
   }
   return { text: parts.join('\n') || '(no nodes found)', raw, what: 'check' };
 }
@@ -448,6 +509,88 @@ async function augmentDsl(idx, graph, result, ctx) {
   const body = parts.map(p => p.split('\n').filter(l => !l.startsWith('[')).join('\n'));  // the per-subgraph header repeats the graph name
   if (parts.length) out.text = `== event bodies the DSL omits (${parts.length})\n${body.join('\n')}`;
   return out;
+}
+
+// Class defaults of a Blueprint in one call: variables declared in it, inherited properties it overrides, and for each
+// component only what differs from the component class. With property names, just those values from the CDO.
+async function cmdDefaults(argv) {
+  const { pos } = parseFlags(argv, {});
+  if (!pos[0]) fail(help('defaults'));
+  const idx = await ensureIndex();
+  const objTs = ref.resolveToolset(idx, 'ObjectTools');
+  const bpTs = ref.resolveToolset(idx, 'BlueprintTools');
+  const actorTs = ref.resolveToolset(idx, 'ActorTools');
+  const bpPath = expandRef(pos[0]);
+  const name = bpPath.split('.').pop();
+  const cdo = bpPath.replace(/\.(\w+)$/, '.Default__$1_C');
+  let raw = 0;
+  const call = async (ts, tool, args) => {
+    const r = await invoke(ts, tool, args); raw += r.raw;
+    if (r.result && r.result.isError) throw new Error(String(valueOf(r.result)));
+    return valueOf(r.result);
+  };
+  const parseObj = v => (typeof v === 'string' ? JSON.parse(v) : v || {});
+  const cdoOf = cls => { const p = String(cls && cls.refPath ? cls.refPath : cls); return /_C$/.test(p) ? p.replace(/\.(\w+)$/, '.Default__$1') : /^\/Script\//.test(p) ? p.replace(/\.(\w+)$/, '.Default__$1') : p.replace(/\.(\w+)$/, '.Default__$1_C'); };
+  // get_properties fails as a whole when one property cannot be read: drop the unreadable ones and retry once.
+  const getProps = async (inst, names) => {
+    if (!names.length) return {};
+    try { return parseObj(await call(objTs, 'get_properties', { instance: { refPath: inst }, properties: names })); } catch (e) {
+      const m = String(e.message).match(/could not be read:\s*(.+)$/);
+      if (!m) throw e;
+      const bad = new Set(m[1].split(',').map(s => s.trim()));
+      return parseObj(await call(objTs, 'get_properties', { instance: { refPath: inst }, properties: names.filter(n => !bad.has(n)) }));
+    }
+  };
+  const listProps = async inst => Object.keys(parseObj(await call(objTs, 'list_properties', { instance: { refPath: inst } })));
+  const show = n => (/^b[A-Z]/.test(n) ? n : n.charAt(0).toUpperCase() + n.slice(1));
+  // Floats as the editor would show them: 0.05000000074505806 -> 0.05, 1.3e-13 -> 0, 89.9999999999997 -> 90.
+  const round = x => (typeof x === 'number' && !Number.isInteger(x) ? (Math.abs(x) < 1e-6 ? 0 : Number(x.toPrecision(6))) : x);
+  const tidyNum = v => JSON.parse(JSON.stringify(v, (k, x) => round(x)));
+  const val = v => { const t = tidyNum(v); let s = typeof t === 'string' ? t : JSON.stringify(t).replace(/"(\w+)":/g, '$1:'); s = shorten(s); return s.length > 140 ? s.slice(0, 137) + '…' : s; };
+  const same = (a, b) => JSON.stringify(tidyNum(a)) === JSON.stringify(tidyNum(b));
+  // A reference to one of the Blueprint's own components or subobjects is wiring, not a value someone set.
+  const ownRef = v => { const p = v && typeof v === 'object' && !Array.isArray(v) && v.refPath; return !!p && (p.includes(`Default__${name}_C:`) || p.includes(`${name}_C:`) || p.includes('_GEN_VARIABLE.')); };
+  // For structs, only the fields that differ: BodyInstance={objectType:"X"} instead of the whole struct.
+  const isObj = x => x && typeof x === 'object' && !Array.isArray(x) && !x.refPath;
+  const delta = (a, b) => { if (!isObj(a) || !isObj(b)) return a; const o = {}; for (const k of Object.keys(a)) if (!same(a[k], b[k])) o[k] = delta(a[k], b[k]); return o; };
+
+  if (pos.length > 1) {
+    const names = pos.slice(1).join(',').split(',').filter(Boolean);
+    const v = await getProps(cdo, names);
+    return { text: `[${name} class defaults]\n` + Object.entries(v).map(([k, x]) => `${show(k)}=${val(x)}`).join('\n'), raw, what: 'defaults' };
+  }
+  const out = [];
+  try {
+    const parent = await call(bpTs, 'get_parent', { blueprint: { refPath: bpPath } });
+    const parentCdo = cdoOf(parent);
+    const mine = await listProps(cdo);
+    let inherited = [];
+    try { inherited = await listProps(parentCdo); } catch { /* parent not readable: everything counts as declared here */ }
+    const inh = new Set(inherited);
+    let comps = [];
+    try { if (actorTs) comps = (await call(actorTs, 'get_components', { actor: { refPath: cdo } })) || []; } catch { /* not an actor */ }
+    const compNames = new Set(comps.map(c => String(c.refPath || c).split(':').pop().replace(/_GEN_VARIABLE$/, '').toLowerCase()));
+    const declared = mine.filter(n => !inh.has(n) && !compNames.has(n.toLowerCase()));
+    const common = mine.filter(n => inh.has(n));
+    const vMine = await getProps(cdo, [...declared, ...common]);
+    const vParent = common.length ? await getProps(parentCdo, common) : {};
+    out.push(`[${name} defaults · parent ${String(parent.refPath || parent).split('.').pop()} · only what is declared here or differs from the parent / component class]`);
+    if (declared.length) out.push('declared here: ' + declared.filter(n => n in vMine).map(n => `${show(n)}=${val(vMine[n])}`).join('  '));
+    const over = common.filter(n => n in vMine && n in vParent && !same(vMine[n], vParent[n]) && !ownRef(vMine[n]));
+    if (over.length) out.push('overrides: ' + over.map(n => `${show(n)}=${val(delta(vMine[n], vParent[n]))}`).join('  '));
+    for (const c of comps) {
+      const ref0 = c.refPath || c;
+      const cname = String(ref0).split(':').pop().replace(/_GEN_VARIABLE$/, '');
+      try {
+        const cls = await call(objTs, 'get_class', { instance: { refPath: ref0 } });
+        const names = await listProps(ref0);
+        const a = await getProps(ref0, names); const b = await getProps(cdoOf(cls), names.filter(n => n in a));
+        const diff = Object.keys(a).filter(n => n in b && !same(a[n], b[n]) && !ownRef(a[n]));
+        out.push(`${cname} (${String(cls.refPath || cls).split('.').pop()}): ${diff.length ? diff.map(n => `${show(n)}=${val(delta(a[n], b[n]))}`).join('  ') : 'class defaults'}`);
+      } catch (e) { out.push(`${cname}: (could not read: ${String(e.message).slice(0, 100)})`); }
+    }
+  } catch (e) { return { text: shorten(`ERROR: ${String(e.message).slice(0, 300)}`), raw, what: 'defaults' }; }
+  return { text: out.join('\n'), raw, what: 'defaults' };
 }
 
 async function cmdBp(argv) {
@@ -513,8 +656,8 @@ function currentLog() {
 }
 
 async function cmdLog(argv) {
-  const { flags } = parseFlags(argv, { new: 'bool', 'since-play': 'bool', grep: 'value', all: 'bool', tail: 'value', cats: 'value', file: 'value', max: 'value' });
-  const { filterLines, projectCategories, DEFAULT_CATS } = require('./lib/logfilter');
+  const { flags } = parseFlags(argv.map(a => (a === '-C' ? '--context' : a)), { new: 'bool', 'since-play': 'bool', grep: 'value', all: 'bool', tail: 'value', cats: 'value', cat: 'value', file: 'value', max: 'value', summary: 'bool', around: 'value', context: 'value', mcp: 'bool' });
+  const { filterLines, projectCategories, DEFAULT_CATS, projectRelated, sessionInfo, summary, around } = require('./lib/logfilter');
   const file = flags.file || currentLog();
   if (!file || !fs.existsSync(file)) fail(`log not found: ${file} (use --file)`);
   const buf = fs.readFileSync(file);
@@ -525,18 +668,34 @@ async function cmdLog(argv) {
   }
   try { fs.writeFileSync(curFile, JSON.stringify({ file, offset: buf.length })); } catch { /* not critical */ }
   const part = buf.subarray(from).toString('utf8');
-  const cats = new Set([...DEFAULT_CATS, ...projectCategories(cfg.projectDir), ...(flags.cats ? flags.cats.split(',') : [])]);
-  const r = filterLines(part.split('\n'), { all: !!flags.all, grep: flags.grep, cats, sincePlay: !!flags['since-play'], tail: flags.tail === undefined ? 80 : Number(flags.tail) });
+  const lines = part.split('\n');
+  const projCats = projectCategories(cfg.projectDir);
+  const modules = (() => { try { return fs.readdirSync(path.join(cfg.projectDir, 'Source'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); } catch { return []; } })();
+  const isProject = raw => projectRelated(raw, projCats, modules);
+  const info = sessionInfo(buf.toString('utf8', 0, Math.min(buf.length, 8192)).split('\n'));
+  const pie = sessionInfo(lines).pie;
+  const facts = `${path.basename(file)}${info.opened ? `, opened ${info.opened}` : ''}, ${pie} Play session(s)`;
+  if (flags.summary) {
+    return { text: `[${facts} · errors and warnings per category; "about-the-project" = mentions its assets, source or log categories]\n${summary(lines, { cats: projCats, modules })}`, raw: buf.length - from, what: '--summary' };
+  }
+  if (flags.around) {
+    const a = around(lines, flags.around, { context: flags.context === undefined ? 3 : Number(flags.context) });
+    return { text: a.hits ? `[${facts} · ${a.hits} line(s) match /${flags.around}/, ">" marks them, numbers are log lines]\n${shortenLog(a.text)}` : `[${facts}] no line matches /${flags.around}/`, raw: buf.length - from, what: '--around' };
+  }
+  const cats = new Set([...DEFAULT_CATS, ...projCats, ...(flags.cats ? flags.cats.split(',') : [])]);
+  const grep = flags.cat ? `^(${flags.cat.split(',').join('|')}):` : flags.grep;
+  const r = filterLines(lines, { all: !!flags.all, grep, cats, isProject, showMcp: !!flags.mcp, sincePlay: !!flags['since-play'], tail: flags.tail === undefined ? 80 : Number(flags.tail) });
   const since = flags.new ? (from ? ', since the last ue log' : ', first read: everything') : flags['since-play'] ? (r.playFound ? ', since the last Play' : ', no Play in this session: everything') : '';
-  const scope = flags.all ? 'all categories' : 'errors, warnings, PrintString, LogTemp and project categories; other lines hidden, search them with --grep';
-  const head = `[${path.basename(file)}: ${r.kept} entries from ${r.total} lines${since} · ${scope}]`;
+  const scope = flags.cat ? `every line of ${flags.cat}` : flags.all ? 'all categories' : 'errors, warnings, PrintString, LogTemp and project categories; other lines: --grep, --cat, --around';
+  const hidden = r.mcpHidden ? ` · ${r.mcpHidden} warning(s) raised while serving MCP tool calls hidden (--mcp)` : '';
+  const head = `[${facts}: ${r.kept} entries from ${r.total} lines${since} · ${scope} · "*" = about the project${hidden}]`;
   let body = r.text || '';
   const max = flags.max === undefined ? 6000 : Number(flags.max);
   if (max && body.length > max) {
     const cut = body.slice(-max);
     body = `… ${body.length - max} earlier chars cut (narrow with --grep RE, --new or --since-play; --max 0 = no cap)\n` + cut.slice(cut.indexOf('\n') + 1);
   }
-  return { text: shorten(body ? `${head}\n${body}` : head), raw: buf.length - from, what: flags.new ? '--new' : '' };
+  return { text: shortenLog(body ? `${head}\n${body}` : head), raw: buf.length - from, what: flags.new ? '--new' : '' };
 }
 
 // Live Coding compile from the running editor (LiveCodingToolset): no need to close the editor.
@@ -575,14 +734,14 @@ async function cmdBuild(argv) {
 }
 
 async function cmdOutline(argv) {
-  const { flags, pos } = parseFlags(argv, { h: 'bool', cpp: 'bool', full: 'bool' });
+  const { flags, pos } = parseFlags(argv, { h: 'bool', cpp: 'bool', full: 'bool', brief: 'bool' });
   if (!pos[0]) fail(help('outline'));
   if (!cfg.projectDir) fail('project not found (set UE_PROJECT)');
   const { outline } = require('./lib/outline');
   const both = !flags.h && !flags.cpp;
   const texts = []; let raw = 0;
   for (const a of pos) {
-    const r = outline(cfg.projectDir, a, { h: both || !!flags.h, cpp: both || !!flags.cpp, full: !!flags.full });
+    const r = outline(cfg.projectDir, a, { h: both || !!flags.h, cpp: flags.brief ? !!flags.cpp : (both || !!flags.cpp), full: !!flags.full, brief: !!flags.brief });
     texts.push(r.text); raw += r.raw;
   }
   return { text: texts.join('\n'), raw };
@@ -663,8 +822,30 @@ async function cmdStats(argv) {
 
 async function cmdHelp(argv) { return { text: help(argv[0]), nostats: true }; }
 
-async function cmdBatch() {
-  const input = fs.readFileSync(0, 'utf8');
+// ue bench <file>: run each command of the file (one per line, # = comment) on a cold re-read cache and print what it
+// would have cost raw versus what was printed. Use it on your own project to see where the savings come from.
+async function cmdBench(argv) {
+  const { pos } = parseFlags(argv, {});
+  if (!pos[0]) fail(help('bench'));
+  const lines = fs.readFileSync(pos[0], 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  const tok = c => Math.round(c / 3.5);
+  const rows = []; let R = 0; let O = 0;
+  for (const l of lines) {
+    require('./lib/cache').invalidate(cfg.stateDir);
+    const toks = splitLine(l);
+    let r;
+    try { r = await run(toks[0], toks.slice(1), true); } catch (e) { r = { text: `ERROR: ${e.message}`, raw: 0 }; }
+    const raw = r.raw || 0; const out = (r.text || '').length;
+    R += raw; O += out;
+    rows.push(`${l.length > 60 ? l.slice(0, 57) + '…' : l}\t${tok(raw).toLocaleString('en-US')}\t${tok(out).toLocaleString('en-US')}\t${raw ? Math.round(100 * (1 - out / raw)) + '%' : '—'}`);
+  }
+  return { text: [`[${rows.length} commands · ~tokens: raw MCP/file size vs printed]`, 'command\traw\tprinted\tsaved', ...rows,
+    `TOTAL\t${tok(R).toLocaleString('en-US')}\t${tok(O).toLocaleString('en-US')}\t${R ? Math.round(100 * (1 - O / R)) + '%' : '—'}`].join('\n'), nostats: true };
+}
+
+async function cmdBatch(argv = []) {
+  // Commands as arguments (ue batch "bp BP_X" "log --new") or one per line on stdin.
+  const input = argv.length ? argv.join('\n') : fs.readFileSync(0, 'utf8');
   const out = [];
   for (const line of input.split(/\r?\n/)) {
     const l = line.trim();
@@ -678,12 +859,12 @@ async function cmdBatch() {
   return { text: (editorWarning ? editorWarning + '\n' : '') + out.join('\n'), nostats: true };
 }
 
-const COMMANDS = { info: cmdInfo, ref: cmdRef, call: cmdCall, bp: cmdBp, skills: cmdSkills, script: cmdScript, check: cmdCheck, log: cmdLog, build: cmdBuild, outline: cmdOutline, fn: cmdFn, grep: cmdGrep, stats: cmdStats, help: cmdHelp, batch: cmdBatch };
+const COMMANDS = { info: cmdInfo, ref: cmdRef, call: cmdCall, bp: cmdBp, skills: cmdSkills, script: cmdScript, check: cmdCheck, log: cmdLog, build: cmdBuild, outline: cmdOutline, defaults: cmdDefaults, refs: cmdRefs, fn: cmdFn, grep: cmdGrep, stats: cmdStats, help: cmdHelp, batch: cmdBatch, bench: cmdBench };
 
 async function run(cmd, argv, nested = false) {
   let fn = COMMANDS[cmd];
   if (!fn) { fn = cmdCall; argv = [cmd, ...argv]; cmd = 'call'; }  // "ue read_graph_dsl …" = "ue call read_graph_dsl …"
-  if (nested && fn === cmdBatch) fail('batch cannot be nested');
+  if (nested && (fn === cmdBatch || fn === cmdBench)) fail("batch and bench cannot be nested");
   const r = await fn(argv);
   // Wrong-editor warning: once per invocation (batch prints it once at the top, not per line).
   if (editorWarning && !nested && fn !== cmdBatch) r.text = `${editorWarning}\n${r.text || ''}`;

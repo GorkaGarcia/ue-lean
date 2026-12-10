@@ -103,6 +103,8 @@ Single responses shrink more than whole tasks because Claude also spends tokens 
 - One line per node: each connection shown once, obvious pins implied, reroute nodes skipped.
 - Short names both ways: `BP_Player:Tick.CallFunction_3` instead of `/Game/Characters/Player/BP_Player.BP_Player:Tick.K2Node_CallFunction_3`.
 - A whole Blueprint in one call with `ue bp`: parent class, variables, components and graphs.
+- `ue defaults` shows only the default values that matter: variables declared in the Blueprint, inherited values it overrides, and per component only what differs from its class.
+- `ue refs` tells you who uses an asset and what it uses, without searching binary files.
 - Graph reads that finish the job. Event bodies the engine's DSL leaves out, such as Enhanced Input events, are added. When the DSL can't describe a graph, you get its nodes instead of an error.
 
 **Remembers instead of asking again**
@@ -113,7 +115,8 @@ Single responses shrink more than whole tasks because Claude also spends tokens 
 **Shows only what broke**
 - Builds list each real error once, with its `file(line)`, and fold cascades of follow-on errors. The full log stays on disk.
 - `ue build --live` compiles through Live Coding without closing the editor and answers in one line.
-- The Output Log is cut down to errors, warnings, PrintString and your own log categories, with repeats grouped.
+- The Output Log is cut down to errors, warnings, PrintString and your own log categories, with repeats grouped. `ue log --summary` gives a count per category first, and `--around` shows just the lines around a message.
+- Warnings the editor raises only because a tool was reading a graph are kept out of the way, so they don't send you chasing bugs that aren't there.
 
 **Finds its way around C++ without reading whole files**
 - `ue outline` gives a class's API and where each function lives.
@@ -121,7 +124,7 @@ Single responses shrink more than whole tasks because Claude also spends tokens 
 - `ue grep` searches your C++ and tells you which function each match is in.
 
 **Catches the mistakes MCP edits leave behind**
-- After every Blueprint write it checks for nodes left unconnected, groups of nodes nothing runs, and paths that never reach the Return node, and reports it all in one line.
+- After every Blueprint node edit it checks for nodes left unconnected, groups of nodes nothing runs, and paths that never reach the Return node, and reports it all in one line. Add `--compile` and it compiles too.
 - It warns when the editor on the port belongs to another project, when Play-In-Editor is running, and when a tool fails silently by returning `false`.
 
 **Works out of the box**
@@ -182,16 +185,19 @@ ue stats                        # how much you've saved so far
 | `ue [call] [toolset] <tool> key=value …` | Calls any MCP tool and compacts the answer. The toolset can be left out when the tool name is unique. |
 | `ue bp <Blueprint> [--dsl]` | Parent class, variables, dispatchers, components and graphs in one call. `--dsl` adds every graph's DSL. |
 | `ue script <file.py>` | Runs a Python script inside the editor: many tool calls in one round trip, only the result comes back. |
-| `ue check <BP[:Graph]>` | The structural check that Blueprint writes run on their own: `OK`, or what was left dangling. |
+| `ue defaults <Blueprint> [props]` | Default values that matter: declared variables, overrides and component changes. |
+| `ue refs <Asset>[,…]` | Who uses an asset and what it uses. |
+| `ue check <BP[:Graph]> [--compile]` | The structural check that Blueprint writes run on their own: `OK`, or what was left dangling. |
 | `ue skills [name]` | Lists the Agent Skills that ship with the engine and its plugins, or prints the matching ones. |
-| `ue batch` | Runs one command per line from standard input over a single MCP session. |
-| `ue log [--new] [--since-play] [--grep RE] [--all]` | Filtered Output Log of the running editor. |
+| `ue batch "cmd" "cmd" …` | Several commands over a single MCP session (or one per line from standard input). |
+| `ue log [--summary] [--around RE] [--new] [--cat C]` | Filtered Output Log of the running editor. |
 | `ue build [Target] [Config] [--all]` | UnrealBuildTool build with a summarized result; the full log goes to `Saved/lean-unreal-mcp/last-build.log`. |
 | `ue build --live` | Live Coding compile from the running editor, same summarized result. |
-| `ue outline <Class\|File> [--h\|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`. |
+| `ue outline <Class|File> [--brief] [--h|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`; `--brief` keeps only the public API. |\|File> [--h\|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`. |
 | `ue fn <Func\|Class::Func>[,…] [--raw] [--max N]` | The body of each matching function, numbered, without comments, blank or brace-only lines. |
 | `ue grep <regex> [-i] [--in <path>] [--h\|--cpp] [--max N]` | Searches the project's C++ (comments ignored), grouped by file, each match labelled with its function. |
-| `ue stats [--reset]` | What you've saved: raw size against what was printed. |
+| `ue stats [--reset]` | What you've saved, per command: raw size against what was printed. |
+| `ue bench <file>` | Runs a list of commands and shows the raw and printed size of each, to measure it on your own project. |
 | `ue help [command]` | Details for each command. |
 
 ### Passing arguments

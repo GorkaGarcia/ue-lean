@@ -96,30 +96,40 @@ function tidy(s, full) {
 
 const TYPE_OPEN = /^(?:template\s*<[^>]*>\s*)?(?:UCLASS|USTRUCT|UENUM|UINTERFACE|UP|UF|\s)*(?:\w+\([^)]*\)\s*)*(class|struct|enum(?:\s+class)?|union|namespace)\b/;
 
-function outlineHeader(src, full) {
+// brief: only what other code can use (public members); private/protected sections are counted, not listed.
+function outlineHeader(src, full, brief = false) {
   const items = scan(src);
-  const out = []; let skip = -1; const stack = [];
+  const out = []; let skip = -1; const stack = []; let hidden = 0;
+  const access = () => { for (let i = stack.length - 1; i >= 0; i--) if (stack[i] !== 'namespace') return stack[i].access; return 'public'; };
+  const typeDepth = () => stack.filter(k => k !== 'namespace').length;
   for (const it of items) {
     if (skip >= 0) { if (it.kind === 'close' && it.depth === skip) skip = -1; continue; }
-    const logical = stack.filter(k => k !== 'namespace').length;
+    const logical = typeDepth();
+    const hide = brief && logical > 0 && access() !== 'public';
     const ind = '  '.repeat(logical);
     if (it.kind === 'open') {
       const t = tidy(it.text, full);
       const m = t.match(TYPE_OPEN);
       if (m && m[1] === 'namespace') { stack.push('namespace'); continue; }
-      if (m) { out.push(`${ind}${t} {`); stack.push('type'); continue; }
-      if (t) out.push(`${ind}${t} {…}`); // inline function or initializer: no body
+      if (m && hide) { hidden++; skip = it.depth; continue; }
+      if (m) { out.push(`${ind}${t} {`); stack.push({ access: m[1] === 'class' ? 'private' : 'public' }); continue; }
+      if (t && hide) hidden++;
+      else if (t) out.push(`${ind}${t} {…}`); // inline function or initializer: no body
       skip = it.depth;
       continue;
     }
-    if (it.kind === 'close') { const k = stack.pop(); if (k === 'type') out.push(`${'  '.repeat(stack.filter(x => x !== 'namespace').length)}};`); continue; }
+    if (it.kind === 'close') { const k = stack.pop(); if (k && k !== 'namespace') out.push(`${'  '.repeat(stack.filter(x => x !== 'namespace').length)}};`); continue; }
     const t = tidy(it.text, full);
     if (!t) continue;
+    const acc = t.match(/^(public|private|protected)\s*:$/);
+    if (acc && logical > 0) { const top = [...stack].reverse().find(k => k !== 'namespace'); if (top) top.access = acc[1]; if (brief) continue; }
+    if (hide) { hidden++; continue; }
     if (logical === 0 && /^(class|struct|enum(\s+class)?)\s+\w+$/.test(t)) continue; // forward declaration
     if (/^(DECLARE_|UE_DECLARE|DEFINE_LOG)/.test(t) && logical === 0) { out.push(t.replace(/\s+/g, ' ')); continue; }
     out.push(`${ind}${t}${/:$/.test(t) ? '' : ';'}`);
   }
-  return out.join('\n').replace(/\n{2,}/g, '\n');
+  const text = out.join('\n').replace(/\n{2,}/g, '\n');
+  return brief && hidden ? `${text}\n(${hidden} private/protected member(s) hidden; drop --brief to see them)` : text;
 }
 
 function outlineCpp(src) {
@@ -158,14 +168,14 @@ function outlineCpp(src) {
   return (cls ? `[${cls}:: omitted · "::" = free function]\n` : '') + lines.join('\n');
 }
 
-function outline(projectDir, arg, { h = true, cpp = true, full = false } = {}) {
+function outline(projectDir, arg, { h = true, cpp = true, full = false, brief = false } = {}) {
   const loc = locate(projectDir, arg);
   if (!loc.h && !loc.cpp) return { text: `"${arg}" not found in Source/ or Plugins/`, raw: 0 };
   const parts = []; let raw = 0;
   const rel = f => path.relative(projectDir, f).replace(/\\/g, '/');
   if (h && loc.h) {
     const src = fs.readFileSync(loc.h, 'utf8'); raw += src.length;
-    parts.push(`== ${rel(loc.h)} (${src.split('\n').length} lines · UP=UPROPERTY UF=UFUNCTION)\n${outlineHeader(src, full)}`);
+    parts.push(`== ${rel(loc.h)} (${src.split('\n').length} lines · ${brief ? 'public API · ' : ''}UP=UPROPERTY UF=UFUNCTION)\n${outlineHeader(src, full, brief)}`);
   }
   if (cpp && loc.cpp) {
     const src = fs.readFileSync(loc.cpp, 'utf8'); raw += src.length;
