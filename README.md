@@ -6,7 +6,7 @@ Claude Code can already drive the Unreal editor through its built-in MCP server.
 
 **Lean Unreal MCP** sits between Claude and the editor and passes on only what matters. Claude gets the same answers and you pay for far fewer tokens.
 
-| **−25%** tokens per task | **−54%** tool calls | **−22%** time | **Same answers** |
+| **−34%** tokens per task | **−67%** tool calls | **−23%** time | **Same answers** |
 |:---:|:---:|:---:|:---:|
 
 ![Node.js](https://img.shields.io/badge/node-%3E%3D18-339933?logo=node.js&logoColor=white)
@@ -72,15 +72,15 @@ Everyday Unreal work, each task done several times with the editor's own MCP too
 
 | Task | Without | With Lean Unreal MCP | Tokens | Tool calls | Time |
 |---|---:|---:|---:|---:|---:|
-| Explain how a Blueprint feature works | 103.0K ± 5.0K | 69.3K ± 0.3K | **−33%** | 46 → 14 | −32% |
-| Trace a C++ code path | 110.3K ± 5.7K | 88.9K ± 6.3K | **−20%** | 40 → 20 | −23% |
-| Diagnose a Play session from the log | 84.2K ± 13.4K | 62.9K ± 3.0K | **−25%** | 10 → 10 | −8% |
-| Create and wire a Blueprint function | 96.1K ± 2.6K | 74.3K ± 4.1K | **−23%** | 36 → 17 | −12% |
-| **All four** | **393.5K** | **295.3K** | **−25%** | **132 → 61 (−54%)** | **−22%** |
+| Explain how a Blueprint feature works | 103.0K ± 5.0K | 65.4K ± 1.5K | **−36%** | 46 → 10 | −27% |
+| Trace a C++ code path | 110.3K ± 5.7K | 77.0K ± 3.0K | **−30%** | 40 → 15 | −29% |
+| Diagnose a Play session from the log | 84.2K ± 13.4K | 64.2K ± 3.6K | **−24%** | 10 → 8 | −30% |
+| Create and wire a Blueprint function | 96.1K ± 2.6K | 53.6K ± 1.4K | **−44%** | 36 → 10 | −8% |
+| **All four** | **393.5K** | **260.2K** | **−34%** | **132 → 44 (−67%)** | **−23%** |
 
 - **Same quality.** Every answer was correct, and every Blueprint Claude wrote compiled and passed the graph check.
 - **More predictable.** In every task, the most expensive run with Lean Unreal MCP cost less than the cheapest run without it.
-- **Even better in long sessions.** About 55K tokens of each total is the fixed cost of starting a session, paid either way. The work itself costs 55–60% less, so the more Claude does in one session, the closer you get to that figure.
+- **Even better in long sessions.** About 55K tokens of each total is the fixed cost of starting a session, paid either way. The work itself costs about 75% less, so the more Claude does in one session, the closer you get to that figure.
 
 ### Single responses
 
