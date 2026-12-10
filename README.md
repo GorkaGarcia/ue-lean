@@ -193,7 +193,7 @@ ue stats                        # how much you've saved so far
 | `ue log [--summary] [--around RE] [--new] [--cat C]` | Filtered Output Log of the running editor. |
 | `ue build [Target] [Config] [--all]` | UnrealBuildTool build with a summarized result; the full log goes to `Saved/lean-unreal-mcp/last-build.log`. |
 | `ue build --live` | Live Coding compile from the running editor, same summarized result. |
-| `ue outline <Class|File> [--brief] [--h|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`; `--brief` keeps only the public API. |\|File> [--h\|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`. |
+| `ue outline <Class\|File> [--brief] [--h\|--cpp] [--full]` | Outline of a C++ class from the project's `Source/` or `Plugins/`; `--brief` keeps only the public API. |
 | `ue fn <Func\|Class::Func>[,…] [--raw] [--max N]` | The body of each matching function, numbered, without comments, blank or brace-only lines. |
 | `ue grep <regex> [-i] [--in <path>] [--h\|--cpp] [--max N]` | Searches the project's C++ (comments ignored), grouped by file, each match labelled with its function. |
 | `ue stats [--reset]` | What you've saved, per command: raw size against what was printed. |
