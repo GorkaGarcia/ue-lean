@@ -46,7 +46,7 @@ class McpClient {
   async init() {
     const r = await post(this.url, {
       jsonrpc: '2.0', id: nextId++, method: 'initialize',
-      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'ue-lean', version: '2.0' } },
+      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'lean-unreal-mcp', version: '2.0' } },
     }, null, this.timeoutMs);
     if (r.status >= 400 || !r.body || r.body.error) throw new Error(`initialize failed (${r.status}): ${r.text.slice(0, 300)}`);
     this.session = r.session;

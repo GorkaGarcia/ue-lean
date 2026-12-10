@@ -1,6 +1,6 @@
 // Finds the project, the engine, the MCP URL and the state folder. Everything can be overridden with env vars:
 //   UE_PROJECT  path to the .uproject      UE_ROOT  engine root (the folder that contains Engine/)
-//   UE_MCP_URL  Unreal MCP URL              UE_LEAN_DIR  cache/state folder
+//   UE_MCP_URL  Unreal MCP URL              LEAN_UNREAL_MCP_DIR  cache/state folder (UE_LEAN_DIR also accepted)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -90,8 +90,8 @@ function load() {
   const uproject = findProject();
   const projectDir = uproject ? path.dirname(uproject) : null;
   const projectName = uproject ? path.basename(uproject, '.uproject') : null;
-  const stateDir = process.env.UE_LEAN_DIR || (projectDir ? path.join(projectDir, 'Saved', 'ue-lean')
-    : path.join(require('os').homedir(), '.cache', 'ue-lean'));
+  const stateDir = process.env.LEAN_UNREAL_MCP_DIR || process.env.UE_LEAN_DIR || (projectDir ? path.join(projectDir, 'Saved', 'lean-unreal-mcp')
+    : path.join(require('os').homedir(), '.cache', 'lean-unreal-mcp'));
   fs.mkdirSync(stateDir, { recursive: true });
   return {
     uproject, projectDir, projectName, stateDir,

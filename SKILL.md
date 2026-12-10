@@ -1,14 +1,14 @@
 ---
-name: ue-lean
+name: lean-unreal-mcp
 description: Unreal Engine on a token budget. Replaces the Unreal MCP (Blueprint graphs, nodes, assets, widgets, PIE, captures), the Output Log, Build.bat and reading whole C++ headers. Use it whenever a task in a .uproject needs the editor, its logs, a build or a look at C++ classes.
 ---
 
-# ue-lean
+# Lean Unreal MCP
 
 A CLI that sits between you and Unreal and returns only what is useful (5–20× less text). Every raw response you avoid stops taking up context for the rest of the session.
 
 ```bash
-U="node $HOME/.claude/skills/ue-lean/scripts/ue.js"   # Git Bash (preferred: rtk applies there too)
+U="node $HOME/.claude/skills/lean-unreal-mcp/scripts/ue.js"   # Git Bash (preferred: rtk applies there too)
 $U help [command]                                     # per-command details, only when needed
 ```
 

@@ -41,7 +41,7 @@ Do not use describe_toolset/list_toolsets: this is the same information at ~1/10
   Options: --full (no diff) · --types (pin types) · --pos (positions) · --knots (show reroutes)
            --raw (untouched MCP response) · --max N (cut; 0 = no limit; default 15000)
            --all-logs · --timeout S · --no-check
-  Images -> Saved/ue-lean/img/*.png (the path is printed). Cut outputs -> Saved/ue-lean/out/.`,
+  Images -> Saved/lean-unreal-mcp/img/*.png (the path is printed). Cut outputs -> Saved/lean-unreal-mcp/out/.`,
 
   check: `ue check <BP:Graph | BP>[,…]   (a bare Blueprint checks all its graphs)
   The same check Blueprint writes run on their own: OK, or the unlinked nodes, unreachable islands and
@@ -71,7 +71,7 @@ ue build --live [--all]
   --live compiles through Live Coding in the running editor (LiveCodingToolset plugin + Live Coding enabled).
   Good for .cpp changes; header/UHT changes (new UPROPERTY/UFUNCTION/classes) still need a full build with the editor closed.
   Default <Project>Editor Win64 Development. Distinct errors with file(line) (5 per file + a count),
-  at most 15 warnings, Result. Full log in Saved/ue-lean/last-build.log (grep or line ranges, never whole).
+  at most 15 warnings, Result. Full log in Saved/lean-unreal-mcp/last-build.log (grep or line ranges, never whole).
   With the editor open and Live Coding active UBT refuses to build: close the editor or press Ctrl+Alt+F11 in it.`,
 
   outline: `ue outline <Class|File> [--h|--cpp] [--full]

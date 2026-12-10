@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ue-lean — work with Unreal Engine while spending few tokens. `ue help` lists the commands.
+// Lean Unreal MCP — work with Unreal Engine while spending few tokens. `ue help` lists the commands.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -556,7 +556,7 @@ async function liveBuild(flags, engineRoot, logFile) {
   const summary = build.summarize(out, { projectDir: cfg.projectDir, engineDir: engineRoot, all: !!flags.all }).split('\n').filter(l => l.trim() !== first).join('\n').trim();
   const failed = /fail|error/i.test(first) || /^ERRORS/m.test(summary);
   process.exitCode = failed ? 1 : 0;
-  return { text: `[live coding: ${first.slice(0, 160) || 'no status'} · ${secs}s · log: Saved/ue-lean/last-build.log]${summary ? '\n' + summary : ''}`, raw, what: '--live' };
+  return { text: `[live coding: ${first.slice(0, 160) || 'no status'} · ${secs}s · log: Saved/lean-unreal-mcp/last-build.log]${summary ? '\n' + summary : ''}`, raw, what: '--live' };
 }
 
 async function cmdBuild(argv) {
@@ -571,7 +571,7 @@ async function cmdBuild(argv) {
   const r = await build.run({ engineRoot, uproject: cfg.uproject, target, config: pos[1] || 'Development', platform: flags.platform || 'Win64', extra: rest, logFile });
   const summary = build.summarize(r.raw, { projectDir: cfg.projectDir, engineDir: engineRoot, all: !!flags.all });
   process.exitCode = r.code || 0;
-  return { text: `[build ${target}: ${r.code === 0 ? 'OK' : `FAILED (exit code ${r.code})`} in ${r.seconds}s · log: Saved/ue-lean/last-build.log]${summary ? '\n' + summary : ''}`, raw: r.raw.length };
+  return { text: `[build ${target}: ${r.code === 0 ? 'OK' : `FAILED (exit code ${r.code})`} in ${r.seconds}s · log: Saved/lean-unreal-mcp/last-build.log]${summary ? '\n' + summary : ''}`, raw: r.raw.length };
 }
 
 async function cmdOutline(argv) {
