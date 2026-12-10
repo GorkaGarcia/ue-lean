@@ -151,6 +151,12 @@ git clone https://github.com/GorkaGarcia/lean-unreal-mcp ~/.claude/skills/lean-u
 
 That's it. Claude Code picks it up the next time it starts and uses it on its own whenever you work on an Unreal project.
 
+Optional: if you hand Unreal work to sub-agents, install the `unreal` agent type too. It loads only the tools it needs and goes straight to the CLI:
+
+```bash
+mkdir -p ~/.claude/agents && cp ~/.claude/skills/lean-unreal-mcp/agents/unreal.md ~/.claude/agents/
+```
+
 To update:
 
 ```bash
@@ -169,7 +175,9 @@ ue ref                          # every MCP toolset (the first run builds the re
 ue ref blueprint                # compact signatures of the Blueprint tools
 ue bp BP_Player                 # a whole Blueprint at a glance
 ue read_graph_dsl graph=BP_Player:Tick
+ue log --summary                # errors and warnings per category, at a glance
 ue log --new                    # only the log lines written since the last check
+ue defaults BP_Player           # the default values that matter
 ue outline UHealthComponent     # the API of a C++ class
 ue fn HealthComponent::ApplyDamage  # just that function
 ue grep "ApplyDamage("          # every use, grouped by file, with the containing function
