@@ -422,7 +422,7 @@ async function cmdRefs(argv) {
     for (const p of list || []) { if (!flags.all && /^\/(Script|Engine)\//.test(p)) other++; else mine.push(String(p).split('/').pop().replace(/\..*$/, '')); }
     return (mine.length ? mine.sort().join(', ') : '—') + (other ? ` (+${other} engine/script)` : '');
   };
-  for (const a of pos.join(',').split(',').filter(Boolean)) {
+  for (const a of pos.join(',').split(',').filter(Boolean).map(unMsys)) {
     const pkg = expandRef(a).replace(/\.[^/]*$/, '');
     try {
       const r1 = await invoke(ts, 'get_referencers', { asset_path: pkg }); raw += r1.raw;
@@ -439,7 +439,7 @@ async function cmdCheck(argv) {
   const idx = await ensureIndex();
   const parts = []; let raw = 0;
   let graphs = [];
-  for (const g of pos.join(',').split(',').filter(Boolean)) {
+  for (const g of pos.join(',').split(',').filter(Boolean).map(unMsys)) {
     if (g.includes(':')) { graphs.push(g); continue; }
     // A whole Blueprint: check each of its graphs.
     try {
@@ -447,16 +447,16 @@ async function cmdCheck(argv) {
       raw += r.raw;
       const v = valueOf(r.result);
       if (!Array.isArray(v)) { parts.push(`${g}: ERROR ${shorten(String(v)).slice(0, 160)}`); continue; }
-      graphs.push(...v.map(x => shorten(String((x && x.refPath) || x))));
+      graphs.push(...v.map(x => String((x && x.refPath) || x)));  // full paths: the asset may be new and not on disk yet
     } catch (e) { parts.push(`${g}: ERROR ${String(e.message).slice(0, 160)}`); }
   }
   graphs = [...new Set(graphs)];
   for (const g of graphs) {
-    const c = await graphCheck(idx, { refPath: expandRef(g) });
-    raw += c.raw; parts.push(graphs.length > 1 ? `${g}: ${(c.text || 'empty').replace(/^graph check: /, '')}` : (c.text || 'graph check: empty graph'));
+    const c = await graphCheck(idx, { refPath: g.startsWith("/") ? g : expandRef(g) });
+    raw += c.raw; parts.push(graphs.length > 1 ? `${shorten(g)}: ${(c.text || 'empty').replace(/^graph check: /, '')}` : (c.text || 'graph check: empty graph'));
   }
   if (flags.compile) {
-    for (const bp of new Set(graphs.map(g => expandRef(g).split(':')[0]))) { const c = await compileBp(idx, bp); raw += c.raw; parts.push(c.text); }
+    for (const bp of new Set(graphs.map(g => (g.startsWith("/") ? g : expandRef(g)).split(":")[0]))) { const c = await compileBp(idx, bp); raw += c.raw; parts.push(c.text); }
   }
   return { text: parts.join('\n') || '(no nodes found)', raw, what: 'check' };
 }
